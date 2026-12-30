@@ -1,0 +1,44 @@
+name: Live relay image
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/live-media-relay]
+permissions:
+  contents: read
+concurrency:
+  group: live-relay-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  image:
+    if: github.repository == 'leonsama/codex-lb'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: codex-lb-live:${{ github.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=live-amd64
+          cache-to: type=gha,mode=max,scope=live-amd64
+      - name: Inspect runtime
+        run: |
+          docker run --rm --network none codex-lb-live:"$GITHUB_SHA" sh -ec 'command -v turnserver && test -x /usr/local/bin/codex-lb-native-egress && test -s /app/app/static/index.html'
+      - name: Export image
+        run: |
+          docker save codex-lb-live:"$GITHUB_SHA" | gzip -1 > codex-lb-linux-amd64.tar.gz
+          sha256sum codex-lb-linux-amd64.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: codex-lb-live-linux-amd64-${{ github.sha }}
+          path: |
+            codex-lb-linux-amd64.tar.gz
+            SHA256SUMS
+          compression-level: 0
+          retention-days: 14
