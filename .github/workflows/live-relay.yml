@@ -54,6 +54,8 @@ jobs:
         run: |
           docker network create --internal relay-test
           docker run --rm -i --network relay-test codex-lb-live:"$GITHUB_SHA" python - < deploy/live-relay/smoke.py
+      - name: Test Chrome audio, data channel and media cutoff
+        run: node deploy/live-relay/browser-smoke.mjs
       - name: Export image
         run: |
           docker save codex-lb-live:"$GITHUB_SHA" | gzip -1 > codex-lb-linux-amd64.tar.gz
