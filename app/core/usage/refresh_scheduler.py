@@ -14,6 +14,7 @@ from app.core.plan_types import normalize_account_plan_type
 from app.core.resilience.toggles import resolve_resilience_toggles
 from app.core.scheduling.leader_election_handle import get_leader_election as _get_leader_election
 from app.core.usage import capacity_for_plan, default_window_minutes, select_long_window_entry
+from app.core.usage.live_quota import observe_refresh
 from app.core.usage.refresh_policy import USAGE_REFRESH_INTERVAL_SECONDS
 from app.core.utils.time import naive_utc_to_epoch
 from app.db.models import Account, AccountLimitWarmup, AccountStatus, UsageHistory
@@ -250,9 +251,14 @@ class UsageRefreshScheduler:
 
                 updater = build_background_usage_updater()
                 refresh_started_at = usage_updater_module.utcnow()
-                refresh_result = await updater.refresh_accounts([selected_account], before_primary)
+                try:
+                    refresh_result = await updater.refresh_accounts([selected_account], before_primary)
+                except Exception:
+                    observe_refresh(selected_account.id, succeeded=False, written=False)
+                    raise
                 usage_written = refresh_result.usage_written
                 fetch_succeeded = refresh_result.fetch_succeeded
+                observe_refresh(selected_account.id, succeeded=fetch_succeeded, written=usage_written)
                 async with get_background_session() as session:
                     dashboard_settings = await SettingsRepository(session).get_or_create()
                     detach_session_objects(session)

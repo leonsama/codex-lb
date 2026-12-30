@@ -9,6 +9,26 @@ concurrency:
   group: live-relay-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  checks:
+    if: github.repository == 'leonsama/codex-lb'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          python-version: "3.13"
+      - run: node --test deploy/live-relay/native-peer.test.mjs
+      - run: uv sync --dev --frozen --no-install-project
+      - name: Live call, quota and control regression
+        env:
+          CODEX_LB_DATA_DIR: ${{ runner.temp }}/live-test
+          CODEX_LB_TEST_DATABASE_URL: sqlite+aiosqlite:///${{ runner.temp }}/relay-test.db
+        run: |
+          .venv/bin/python -m pytest -q tests/unit/test_live_turn.py tests/integration/test_live_turn.py tests/integration/test_proxy_realtime_live.py
+          .venv/bin/python -m pytest -q tests/integration/test_proxy_api_extended.py -k realtime
   image:
     if: github.repository == 'leonsama/codex-lb'
     runs-on: ubuntu-24.04
@@ -30,15 +50,21 @@ jobs:
       - name: Inspect runtime
         run: |
           docker run --rm --network none codex-lb-live:"$GITHUB_SHA" sh -ec 'command -v turnserver && test -x /usr/local/bin/codex-lb-native-egress && test -s /app/app/static/index.html'
+      - name: Test authenticated TURN inside an internal Docker network
+        run: |
+          docker network create --internal relay-test
+          docker run --rm -i --network relay-test codex-lb-live:"$GITHUB_SHA" python - < deploy/live-relay/smoke.py
       - name: Export image
         run: |
           docker save codex-lb-live:"$GITHUB_SHA" | gzip -1 > codex-lb-linux-amd64.tar.gz
           sha256sum codex-lb-linux-amd64.tar.gz > SHA256SUMS
+          cp deploy/live-relay/native-peer.mjs .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: codex-lb-live-linux-amd64-${{ github.sha }}
           path: |
             codex-lb-linux-amd64.tar.gz
             SHA256SUMS
+            native-peer.mjs
           compression-level: 0
           retention-days: 14

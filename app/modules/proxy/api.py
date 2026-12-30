@@ -295,9 +295,11 @@ from app.modules.model_sources.selection import (
 )
 from app.modules.proxy import affinity as proxy_affinity_module
 from app.modules.proxy import images_service as images_service_module
+from app.modules.proxy import live_relay
 from app.modules.proxy import service as proxy_service_module
 from app.modules.proxy._load_balancer.image_host import has_selectable_account_for_image_host
 from app.modules.proxy._service.observability import record_http_bridge_routing
+from app.modules.proxy._service.realtime_live import realtime_call_affinity_key
 from app.modules.proxy._service.support import (
     _bind_propagated_capacity_startup_ready,
     _bind_propagated_capacity_startup_wait,
@@ -1004,6 +1006,7 @@ class _PassthroughCodexControlAdapter:
 class _RealtimeCallCodexControlAdapter:
     context: ProxyContext
     api_key: ApiKeyData
+    lease: live_relay.Lease | None = None
     _binding_failure_message: str | None = "Realtime call owner could not be determined"
 
     @property
@@ -1043,6 +1046,12 @@ class _RealtimeCallCodexControlAdapter:
         if bound_call_id is None:
             self._binding_failure_message = "Realtime call response did not include a bindable Location"
             return False
+        if self.lease is not None:
+            if account_id not in self.api_key.assigned_account_ids or self.lease.turn.process.returncode is not None:
+                return False
+            self.lease.owner = account_id
+            self.lease.digest = realtime_call_affinity_key(bound_call_id, self.api_key)
+            self.lease.deadline = time.monotonic() + 30
         self._binding_failure_message = None
         return True
 
@@ -1099,7 +1108,9 @@ async def _codex_control_proxy(
             method=request.method,
             payload=payload,
             query_params=list(request.query_params.multi_items()),
-            headers=request.headers,
+            headers={k: v for k, v in request.headers.items() if k.lower() != "x-live-lease"}
+            if "x-live-lease" in request.headers
+            else request.headers,
             codex_session_affinity=True,
             api_key=api_key,
             privacy_policy=adapter.privacy_policy,
@@ -1209,12 +1220,68 @@ async def codex_memories_trace_summarize(
     return await _codex_control_proxy(request, "memories/trace_summarize", context, api_key)
 
 
+@realtime_call_router.post("/realtime/relay")
+async def reserve_live_turn(
+    request: Request, api_key: ApiKeyData = Security(validate_required_proxy_api_key)
+) -> Response:
+    relay: live_relay.Relay | None = getattr(request.app.state, "live_relay", None)
+    if relay is None:
+        return Response(status_code=404)
+    denial = await _required_capability_http_transport_denial(request, api_key)
+    if denial is not None:
+        return denial
+    try:
+        reservation = await relay.reserve(api_key)
+    except Exception:
+        reservation = None
+    if reservation is None:
+        return _realtime_call_error_response(request, status_code=503)
+    return JSONResponse(
+        {
+            "lease": reservation.lease,
+            "iceServers": [
+                {"urls": reservation.urls, "username": reservation.username, "credential": reservation.credential}
+            ],
+            "iceTransportPolicy": "relay",
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @realtime_call_router.post("/realtime/calls")
 async def codex_realtime_calls(
     request: Request,
     context: ProxyContext = Depends(get_proxy_context),
     api_key: ApiKeyData = Security(validate_required_proxy_api_key),
 ) -> Response:
+    relay: live_relay.Relay | None = getattr(request.app.state, "live_relay", None)
+    handle = request.headers.get("x-live-lease", "")
+    if relay is not None:
+        item = relay.claim(handle, api_key)
+        if item is None:
+            return _realtime_call_error_response(request, status_code=403)
+        try:
+            if not live_relay.relay_offer(
+                await request.body(), request.headers.get("content-type", ""), relay.config, item
+            ):
+                return _realtime_call_error_response(request, status_code=400)
+            scoped = live_relay.eligible(api_key, await live_relay.snapshot())
+            if scoped is None or live_relay.overloaded():
+                return _realtime_call_error_response(request, status_code=503)
+            return await _codex_control_proxy(
+                request,
+                "realtime/calls",
+                context,
+                scoped,
+                adapter=_RealtimeCallCodexControlAdapter(context, scoped, lease=item),
+            )
+        except Exception:
+            return _realtime_call_error_response(request, status_code=503)
+        finally:
+            if item.digest is None:
+                await relay.release(item)
+    if handle:
+        return _realtime_call_error_response(request, status_code=503)
     return await _codex_control_proxy(
         request,
         "realtime/calls",
@@ -1788,7 +1855,14 @@ async def _proxy_realtime_live_websocket_route(
                     "Path-based realtime sidebands must not include a call_id query parameter",
                 ),
             )
-        await context.service.proxy_realtime_live_websocket(
+        relay: live_relay.Relay | None = getattr(websocket.app.state, "live_relay", None)
+        item = None
+        if relay is not None:
+            item = relay.attach(realtime_call_affinity_key(call_id, api_key))
+            if item is None:
+                await websocket.send_denial_response(Response(status_code=403))
+                return
+        connection = context.service.proxy_realtime_live_websocket(
             websocket,
             call_id,
             dict(websocket.headers),
@@ -1797,6 +1871,20 @@ async def _proxy_realtime_live_websocket_route(
             api_key=api_key,
             client_ip=resolve_request_client_host(websocket),
         )
+        if item is None or relay is None:
+            await connection
+        else:
+            item.control = asyncio.create_task(connection)
+            try:
+                await item.control
+            except asyncio.CancelledError:
+                task = asyncio.current_task()
+                if task is None or task.cancelling():
+                    raise
+                if websocket.application_state == WebSocketState.CONNECTED:
+                    await websocket.close(code=1011)
+            finally:
+                await relay.release(item)
     except ProxyResponseError as exc:
         if websocket.application_state == WebSocketState.CONNECTING:
             await websocket.send_denial_response(JSONResponse(status_code=exc.status_code, content=exc.payload))

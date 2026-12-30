@@ -1182,13 +1182,18 @@ async def lifespan(app: FastAPI):
         if bridge_shutdown_cancellation is not None:
             raise bridge_shutdown_cancellation
 
+    from app.modules.proxy.live_relay import create_relay
+
     try:
+        app.state.live_relay = create_relay(settings.live_turn_config)
         yield
     finally:
         # Close the startup race before the independently owned shutdown task
         # reaches its first await. A cancellation-suppressing registration can
         # no longer create periodic workers after shutdown has begun.
         bridge_periodic_stop_requested.set()
+        if relay := getattr(app.state, "live_relay", None):
+            await relay.shutdown()
         shutdown_cancellation = await _run_owned_lifespan_shutdown(_shutdown_lifespan)
         if shutdown_cancellation is not None:
             raise shutdown_cancellation
