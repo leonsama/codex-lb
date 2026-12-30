@@ -29,6 +29,7 @@ jobs:
         run: |
           .venv/bin/python -m pytest -q tests/unit/test_live_turn.py tests/integration/test_live_turn.py tests/integration/test_proxy_realtime_live.py
           .venv/bin/python -m pytest -q tests/integration/test_proxy_api_extended.py -k realtime
+          .venv/bin/python -m pytest -q tests/integration/test_daybreak_capability_routes.py -k 'route_inventory or realtime-relay'
   image:
     if: github.repository == 'leonsama/codex-lb'
     runs-on: ubuntu-24.04

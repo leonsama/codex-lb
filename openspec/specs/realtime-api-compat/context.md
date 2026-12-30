@@ -2,7 +2,7 @@
 
 ## Purpose and Scope
 
-This capability preserves account continuity between private Codex Live Voice call creation and its control sideband in a pooled proxy. It covers the installed Codex app's private compatibility routes and the existing operator and dashboard contracts around them. It does not implement the documented public Realtime API or proxy WebRTC media.
+This capability preserves account continuity between private Codex Live Voice call creation and its control sideband in a pooled proxy. It covers the installed Codex app's private compatibility routes and the existing operator and dashboard contracts around them. The fork optionally supervises per-call coturn processes. The public Realtime API is outside this capability.
 
 See `openspec/specs/realtime-api-compat/spec.md` for normative requirements and `docs/live-voice.md` for the rendered user guide.
 

@@ -41,8 +41,8 @@ async def test_reservation_and_fail_closed_calls(async_client, app_instance, mon
         handle = fresh.json()["lease"]
         calls = await async_client.post(
             base + "calls",
-            headers={**headers, "X-Live-Lease": handle, "Content-Type": "application/sdp"},
-            content=b"v=0\r\na=candidate:1 1 udp 5 192.0.2.8 41001 typ relay\r\n",
+            headers={**headers, "X-Live-Lease": handle},
+            files={"sdp": (None, "v=0\r\na=candidate:1 1 udp 5 192.0.2.8 41001 typ relay\r\n")},
         )
         assert calls.status_code == 201
         assert relay.leases[handle].owner == "mine"

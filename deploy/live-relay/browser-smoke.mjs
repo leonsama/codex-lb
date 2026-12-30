@@ -124,5 +124,7 @@ try {
   turn.stdin.end();
   server?.close();
   if(chrome?.exitCode===null) {chrome.kill(); await once(chrome,"exit");}
-  rmSync(root,{recursive:true,force:true,maxRetries:3});
+  // Chrome's crash handler can outlive the parent and briefly update Default/.
+  await new Promise(r=>setTimeout(r,1500));
+  rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:300});
 }

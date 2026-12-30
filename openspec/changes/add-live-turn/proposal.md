@@ -5,5 +5,5 @@ Live call ownership currently covers signaling only. Operators need an opt-in, r
 Add a private reservation route, relay-only client adapter, quota admission and shutdown controls.
 
 ## Impact
-- Affected specs: realtime-api-compat
+- Affected specs: live-turn
 - Affected code: Live call creation, sideband and usage refresh

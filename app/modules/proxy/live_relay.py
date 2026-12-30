@@ -144,10 +144,12 @@ class Relay:
         if self.closing or self.lock.locked() or time.monotonic() < self.cooldown:
             return None
         async with self.lock:
-            if overloaded():
+            if self.closing or overloaded():
                 self.cooldown = time.monotonic() + 15
                 return None
             cfg = self.config
+            if any(entry.key_id == key.id and entry.owner is None for entry in self.leases.values()):
+                return None
             used = {entry.turn.port for entry in self.leases.values()}
             port = next((p for p in range(cfg.first_port, cfg.last_port - 8, 10) if p not in used), None)
             if port is None or eligible(key, await snapshot()) is None:
@@ -155,7 +157,16 @@ class Relay:
             handle = secrets.token_urlsafe(24)
             username = secrets.token_hex(16)
             password = secrets.token_hex(24)
-            turn = await launch(cfg, port, username, password)
+            startup = asyncio.create_task(launch(cfg, port, username, password))
+            try:
+                turn = await asyncio.shield(startup)
+            except asyncio.CancelledError:
+                # The child may already exist while asyncio is creating its transport.
+                # Finish startup so the child can be explicitly reaped.
+                result = await asyncio.gather(startup, return_exceptions=True)
+                if isinstance(result[0], Turn):
+                    await result[0].stop()
+                raise
             self.leases[handle] = Lease(key.id, turn, time.monotonic() + 45)
             if self.monitor is None or self.monitor.done():
                 self.monitor = asyncio.create_task(self.watch())

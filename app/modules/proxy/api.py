@@ -1224,12 +1224,12 @@ async def codex_memories_trace_summarize(
 async def reserve_live_turn(
     request: Request, api_key: ApiKeyData = Security(validate_required_proxy_api_key)
 ) -> Response:
-    relay: live_relay.Relay | None = getattr(request.app.state, "live_relay", None)
-    if relay is None:
-        return Response(status_code=404)
     denial = await _required_capability_http_transport_denial(request, api_key)
     if denial is not None:
         return denial
+    relay: live_relay.Relay | None = getattr(request.app.state, "live_relay", None)
+    if relay is None:
+        return Response(status_code=404)
     try:
         reservation = await relay.reserve(api_key)
     except Exception:
@@ -1257,6 +1257,9 @@ async def codex_realtime_calls(
     relay: live_relay.Relay | None = getattr(request.app.state, "live_relay", None)
     handle = request.headers.get("x-live-lease", "")
     if relay is not None:
+        denial = await _required_capability_http_transport_denial(request, api_key)
+        if denial is not None:
+            return denial
         item = relay.claim(handle, api_key)
         if item is None:
             return _realtime_call_error_response(request, status_code=403)
@@ -1274,13 +1277,14 @@ async def codex_realtime_calls(
                 context,
                 scoped,
                 adapter=_RealtimeCallCodexControlAdapter(context, scoped, lease=item),
+                enforce_required_capability_transport=False,
             )
         except Exception:
             return _realtime_call_error_response(request, status_code=503)
         finally:
             if item.digest is None:
                 await relay.release(item)
-    if handle:
+    if handle or get_settings().live_turn_config is not None:
         return _realtime_call_error_response(request, status_code=503)
     return await _codex_control_proxy(
         request,

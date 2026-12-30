@@ -36,10 +36,15 @@ def overloaded() -> bool:
     if sys.platform != "linux":
         return True
     import os
+
     try:
         root = Path("/sys/fs/cgroup")
-        limit = (root / "memory.max").read_text().strip()
-        if limit != "max" and int(limit) - int((root / "memory.current").read_text()) < 80 * 1024**2:
+        limit_path, used_path = root / "memory.max", root / "memory.current"
+        if not limit_path.exists():
+            limit_path = root / "memory/memory.limit_in_bytes"
+            used_path = root / "memory/memory.usage_in_bytes"
+        limit = limit_path.read_text().strip()
+        if limit != "max" and int(limit) - int(used_path.read_text()) < 80 * 1024**2:
             return True
         available = next(
             line for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable:")

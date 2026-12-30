@@ -54,6 +54,7 @@ _FAIL_CLOSED_HTTP_ROUTES: frozenset[_RouteKey] = frozenset(
     {
         *(("HTTP", "POST", path) for path in _CONTEXT_HTTP_PATHS),
         ("HTTP", "POST", "/backend-api/codex/realtime/calls"),
+        ("HTTP", "POST", "/backend-api/codex/realtime/relay"),
         ("HTTP", "POST", "/backend-api/codex/thread/goal/get"),
         ("HTTP", "GET", "/backend-api/codex/thread/goal/get"),
         ("HTTP", "POST", "/backend-api/codex/thread/goal/set"),
@@ -186,6 +187,7 @@ _PROVIDER_ROUTING_CASES = [
         id="memory-trace",
     ),
     pytest.param("POST", "/backend-api/codex/realtime/calls", {"content": b"v=offer\r\n"}, id="realtime-call"),
+    pytest.param("POST", "/backend-api/codex/realtime/relay", {}, id="realtime-relay"),
     pytest.param("POST", "/backend-api/codex/safety/arc", {"json": {}}, id="safety-arc"),
     pytest.param("POST", "/backend-api/codex/alpha/search", {"json": {}}, id="alpha-search"),
     pytest.param("GET", "/backend-api/codex/agent-identities/jwks", {}, id="agent-identities"),

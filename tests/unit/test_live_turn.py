@@ -106,3 +106,35 @@ async def test_only_matching_key_can_claim_once_and_stop_is_isolated():
     b.turn.stop.assert_not_awaited()
     await relay.shutdown()
     b.turn.stop.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_monitor_cuts_all_and_only_affected_calls(monkeypatch):
+    cfg = live.TurnConfig.model_validate(
+        dict(bind_ip="127.0.0.1", public_ip="192.0.2.8", peers=["8.8.8.8"], first_port=41000, last_port=41039)
+    )
+    relay = live.Relay(cfg)
+    sessions = []
+    for index, owner in enumerate(("a", "b", "a")):
+        turn = SimpleNamespace(process=SimpleNamespace(returncode=None), stop=AsyncMock())
+        lease = live.Lease(
+            "key", turn, time.monotonic() + 30, owner=owner, control=asyncio.create_task(asyncio.sleep(60))
+        )
+        sessions.append(lease)
+        relay.leases[str(index)] = lease
+    monkeypatch.setattr(
+        live, "snapshot", AsyncMock(return_value={"a": live.Remaining(5, True), "b": live.Remaining(9, True)})
+    )
+    relay.monitor = asyncio.create_task(relay.watch())
+    try:
+        async with asyncio.timeout(5):
+            while len(relay.leases) > 1:
+                await asyncio.sleep(0.05)
+        assert list(relay.leases) == ["1"]
+        assert not sessions[1].control.done()
+        for lease in (sessions[0], sessions[2]):
+            lease.turn.stop.assert_awaited_once()
+            assert lease.control.cancelled()
+    finally:
+        await relay.shutdown()
+        await asyncio.gather(*(item.control for item in sessions), return_exceptions=True)

@@ -9,7 +9,7 @@ codex-lb keeps Codex Live Voice call creation and its control sideband on the sa
 
 Live Voice routes always require an existing registered [proxy API key](api-keys.md), even when ordinary proxy API-key authentication is disabled. Missing or unregistered keys are rejected before codex-lb selects or contacts an upstream account.
 
-No new `CODEX_LB_*` setting, migration, dependency, or setup step is required. Operators who do not use Live Voice can continue running the base proxy and dashboard unchanged.
+Default behavior is unchanged. This fork also offers an opt-in [TURN pilot](live-turn.md) for a cooperating native client. Only enable it in an isolated environment until the client integration is verified.
 
 ## Supported private routes
 
