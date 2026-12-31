@@ -42,11 +42,10 @@ Aggregate quota donuts SHALL omit assigned accounts whose visible assigned credi
 
 ### Requirement: Account quota refreshes preserve visual continuity
 
-Account-facing quota surfaces MUST retain the last valid percentage when a
-refresh briefly reports an unknown or non-finite value. They MUST keep the
-corresponding quota row mounted for the same bounded hold and MUST NOT render
-the unknown refresh state as zero. When a later valid percentage arrives, the
-visible number and bar MUST ease from the displayed value to the new value at
+Account quota views MUST retain the last valid percentage when a refresh
+briefly reports an unknown or non-finite value. They MUST keep the row
+mounted for the same bounded hold and MUST NOT show unknown usage as zero.
+The number and bar MUST ease from the displayed value to the next valid value at
 0.1 percent display resolution. Reduced-motion preferences MUST update the
 value without animation. Raw percentages used by sorting and routing MUST stay
 unchanged.
@@ -101,3 +100,12 @@ Poll and live ingestion MUST classify a lone 40320–46080 minute primary quota 
 #### Scenario: Ordinary and out-of-band windows
 - **WHEN** primary duration is 300, 10080, 40319 or 46081 minutes, or a positive-duration secondary exists
 - **THEN** monthly-only normalization does not replace those windows
+
+### Requirement: K12 quota estimates
+
+Usage summaries MUST count K12 accounts using estimated capacities of 225 credits per five hours and 7560 per week. Monthly capacity MUST remain unknown.
+
+#### Scenario: K12 weekly usage appears in totals
+
+- **WHEN** a K12 account reports 10% weekly usage
+- **THEN** it contributes 7560 capacity credits and 756 used credits to the weekly summary.

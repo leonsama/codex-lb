@@ -54,11 +54,15 @@ def test_capacity_for_plan():
     assert capacity_for_plan("unknown", "5h") is None
 
 
-def test_summarize_usage_window_includes_prolite_capacity():
+@pytest.mark.parametrize(
+    ("plan", "window", "minutes", "capacity"),
+    [("prolite", "primary", 300, 1125.0), ("k12", "primary", 300, 225.0), ("k12", "secondary", 10080, 7560.0)],
+)
+def test_summarize_usage_window_includes_plan_capacity(plan: str, window: str, minutes: int, capacity: float):
     account = Account(
-        id="acc_prolite",
-        email="prolite@example.com",
-        plan_type="prolite",
+        id="acc",
+        email="acc@example.com",
+        plan_type=plan,
         access_token_encrypted=b"access",
         refresh_token_encrypted=b"refresh",
         id_token_encrypted=b"id",
@@ -69,14 +73,15 @@ def test_summarize_usage_window_includes_prolite_capacity():
         account_id=account.id,
         used_percent=25.0,
         reset_at=123,
-        window_minutes=300,
+        window_minutes=minutes,
         recorded_at=utcnow(),
     )
 
-    summary = summarize_usage_window([row], {account.id: account}, "primary")
+    summary = summarize_usage_window([row], {account.id: account}, window)
 
-    assert summary.capacity_credits == pytest.approx(1125.0)
-    assert summary.used_credits == pytest.approx(281.25)
+    assert capacity_for_plan(plan, "monthly") is None
+    assert summary.capacity_credits == pytest.approx(capacity)
+    assert summary.used_credits == pytest.approx(capacity * 0.25)
     assert summary.used_percent == pytest.approx(25.0)
 
 

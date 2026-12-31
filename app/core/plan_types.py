@@ -13,6 +13,7 @@ ACCOUNT_PLAN_TYPES: Final[set[str]] = {
     "self_serve_business_prolite",
     "enterprise",
     "edu",
+    "k12",
 }
 
 RATE_LIMIT_PLAN_TYPES: Final[set[str]] = {
@@ -22,7 +23,6 @@ RATE_LIMIT_PLAN_TYPES: Final[set[str]] = {
     "free_workspace",
     "education",
     "quorum",
-    "k12",
 }
 
 ACCOUNT_PLAN_EQUIVALENTS: Final[dict[str, frozenset[str]]] = {
