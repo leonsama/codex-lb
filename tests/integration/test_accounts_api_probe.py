@@ -954,6 +954,9 @@ async def test_account_fingerprint_pinned_and_retained(async_client, monkeypatch
         assert payload.reasoning.effort == "medium" and payload.model == model and not payload.store
         kwargs["route_trace"].http_status = 200
         prompts.append(str(payload.input))
+        assert kwargs["max_stream_bytes"] > 300 * 1024
+        for _ in range(6):
+            yield "data: " + json.dumps({"type": "response.in_progress", "padding": " " * 51000}) + "\n\n"
         yield 'data: {"type":"response.output_text.delta","delta":"unique-sample"}\n\n'
         yield 'data: {"type":"response.completed","response":{"status":"completed","output":[]}}\n\n'
 

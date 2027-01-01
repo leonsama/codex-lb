@@ -34,6 +34,10 @@ COMPLETION_TIMEOUT_SECONDS = 30.0
 COMPLETION_IDLE_TIMEOUT_SECONDS = 10.0
 COMPLETION_MAX_EVENT_BYTES = 64 * 1024
 COMPLETION_MAX_STREAM_BYTES = 256 * 1024
+# Hundreds of integers arrive as individual SSE deltas with metadata and padding.
+FINGERPRINT_MAX_STREAM_BYTES = 8 * 1024 * 1024
+FINGERPRINT_MAX_EVENT_BYTES = 1024 * 1024
+FINGERPRINT_MAX_TEXT_CHARS = 32 * 1024
 COMPLETION_MAX_ERROR_BYTES = 64 * 1024
 COMPLETION_MAX_ERROR_MESSAGE_CHARS = 512
 _SAFE_ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -98,6 +102,8 @@ async def send_completion_probe(
         )
 
     try:
+        stream_limit = FINGERPRINT_MAX_STREAM_BYTES if sample else COMPLETION_MAX_STREAM_BYTES
+        event_limit = FINGERPRINT_MAX_EVENT_BYTES if sample else COMPLETION_MAX_EVENT_BYTES
         timeout = 120.0 if sample else COMPLETION_TIMEOUT_SECONDS
         async with asyncio.timeout(timeout):
             async with get_background_session() as session:
@@ -136,15 +142,15 @@ async def send_completion_probe(
                     codex_installation_id=account.codex_installation_id,
                     codex_lb_account_id=account.id,
                     suppress_live_usage=sample is None,
-                    max_sse_event_bytes=COMPLETION_MAX_EVENT_BYTES,
-                    max_stream_bytes=COMPLETION_MAX_STREAM_BYTES,
+                    max_sse_event_bytes=event_limit,
+                    max_stream_bytes=stream_limit,
                     error_body_max_bytes=COMPLETION_MAX_ERROR_BYTES,
                 )
                 stream_bytes = 0
                 async with contextlib.aclosing(stream) as events:
                     async for block in events:
                         stream_bytes += len(block.encode("utf-8"))
-                        if stream_bytes > COMPLETION_MAX_STREAM_BYTES:
+                        if stream_bytes > stream_limit:
                             return result("incomplete", "probe_stream_limit", "Account test exceeded its stream limit.")
                         event = parse_sse_event(block)
                         if event is None:
@@ -153,6 +159,8 @@ async def send_completion_probe(
                         if sample and not is_local_block and event.type == "response.output_text.delta":
                             delta = (parse_sse_data_json(block) or {}).get("delta")
                             if isinstance(delta, str):
+                                if len(sample.text) + len(delta) > FINGERPRINT_MAX_TEXT_CHARS:
+                                    return result("incomplete", "probe_stream_limit", "Fingerprint output too long.")
                                 sample.text += delta
                         if (
                             event.type == "response.completed"
