@@ -2,6 +2,7 @@ import { Flame, Shield, ShieldCheck } from "lucide-react";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
+import { FingerprintBadge } from "./fingerprints";
 import { Badge } from "@/components/ui/badge";
 import { AccountSubscriptionInfo } from "./account-subscription-info";
 import { cn } from "@/lib/utils";
@@ -128,6 +129,7 @@ export function AccountListItem({
           <p className="truncate text-[10px] leading-tight text-muted-foreground" title={showAccountId ? t("accounts.detail.accountIdTitle", { accountId: account.accountId }) : undefined}>
             {emailSubtitle ? <><span className={blurred ? "privacy-blur" : undefined}>{emailSubtitle}</span> | {slotSubtitle}{idSuffix}</> : <>{slotSubtitle}{idSuffix}</>}
           </p>
+          <FingerprintBadge id={account.accountId}/>
         </div>
         {showRoutingPolicy ? (
           <RoutingPolicyBadge

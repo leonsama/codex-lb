@@ -65,7 +65,7 @@ from app.modules.accounts.auth_manager import AuthManager, _clean_optional
 from app.modules.accounts.background_repository import BackgroundAccountsRepository
 from app.modules.accounts.deletion import request_account_deletion_run
 from app.modules.accounts.mappers import build_account_summaries, build_account_usage_trends
-from app.modules.accounts.probe_sender import send_completion_probe
+from app.modules.accounts.probe_sender import FingerprintSample, send_completion_probe
 from app.modules.accounts.repository import (
     BUNDLE_IMPORT_VALIDATION_PAUSE_REASON,
     AccountsRepository,
@@ -1144,6 +1144,37 @@ class AccountsService:
         if normalized == "":
             normalized = None
         return await self._repo.update_alias(account_id, normalized)
+
+    async def fingerprint_sample(
+        self, account_id: str, model: str, sample: FingerprintSample, include_paused: bool
+    ) -> str | None:
+        from app.core.openai.model_registry import get_model_registry
+
+        account = await self._repo.get_by_id_fresh(account_id)
+        if account is None or account.delete_requested_at is not None:
+            return "missing"
+        if account.status != AccountStatus.ACTIVE and not (include_paused and account.status == AccountStatus.PAUSED):
+            return account.status.value
+        supported = get_model_registry().account_ids_for_model(model)
+        if supported is not None and account_id not in supported:
+            return "unsupported"
+        summaries = await self.list_accounts(account_ids=[account_id])
+        if not summaries or summaries[0].usage_limit_state.blocks_account_use:
+            return "usage_limit"
+        if self._auth_manager:
+            account = await self._auth_manager.ensure_fresh(account, force=False)
+        if account.id != account_id:
+            return "account_changed"
+        result = await send_completion_probe(
+            account,
+            access_token=self._encryptor.decrypt(account.access_token_encrypted),
+            model=model,
+            encryptor=self._encryptor,
+            sample=sample,
+        )
+        if result.outcome != "completed":
+            return result.error_code or "failed"
+        return None
 
     async def probe_account(
         self,

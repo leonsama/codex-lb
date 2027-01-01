@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render as mount, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -74,6 +75,11 @@ const mockedUseAccounts = useAccounts as unknown as ReturnType<typeof vi.fn>;
 const { useUpstreamProxyAdmin } = await import("@/features/settings/hooks/use-settings");
 const mockedUseUpstreamProxyAdmin = useUpstreamProxyAdmin as unknown as ReturnType<typeof vi.fn>;
 
+function render(element: React.ReactElement) {
+  const client = new QueryClient({defaultOptions: {queries: {retry:false}}});
+  return mount(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
+}
+
 function mockAccountsQuery(accounts: AccountSummary[]) {
   mockedUseAccounts.mockReturnValue({
     accountsQuery: { data: accounts, error: null, refetch: vi.fn() },
@@ -120,6 +126,18 @@ function account(overrides: Partial<AccountSummary>): AccountSummary {
 }
 
 describe("AccountsPage", () => {
+  it("uses one model at medium and explicitly opts paused accounts into a batch", async () => {
+    mockAccountsQuery([account({accountId:"first"}),account({accountId:"paused",status:"paused"})]);
+    const user = userEvent.setup();
+    render(<MemoryRouter><AccountsPage /></MemoryRouter>);
+    await user.click(screen.getByRole("button",{name:"Batch fingerprints"}));
+    expect(await screen.findByDisplayValue("medium")).toBeVisible();
+    expect(screen.getByDisplayValue("gpt-6.3-astra")).toBeVisible();
+    expect(screen.getByRole("button",{name:"Run check (1)"})).toBeEnabled();
+    await user.click(screen.getByLabelText("Include paused accounts"));
+    expect(screen.getByRole("button",{name:"Run check (2)"})).toBeEnabled();
+  });
+
   it("blocks subscription editing across account remounts while a save is pending", () => {
     const accounts = [account({ accountId: "acc-a", displayName: "Account A" }), account({ accountId: "acc-b", displayName: "Account B" })];
     mockAccountsQuery(accounts);

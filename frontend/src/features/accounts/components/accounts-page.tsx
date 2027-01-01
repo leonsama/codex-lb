@@ -8,6 +8,9 @@ import { LoadingOverlay } from "@/components/layout/loading-overlay";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useDialogState } from "@/hooks/use-dialog-state";
 import { AccountDetail } from "@/features/accounts/components/account-detail";
+import { FingerprintContext, FingerprintDialog, useFingerprintPage } from "./fingerprints";
+import { Button } from "@/components/ui/button";
+import { Fingerprint } from "lucide-react";
 import { AccountTestDialog } from "@/features/accounts/components/account-test-dialog";
 import { AccountRoutingObservation } from "@/features/accounts/components/account-routing-observation";
 import { AccountList } from "@/features/accounts/components/account-list";
@@ -53,7 +56,7 @@ function readAccountSortMode(): AccountSortMode {
 }
 
 export function AccountsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [accountSortMode, setAccountSortMode] = useState<AccountSortMode>(readAccountSortMode);
   const changeAccountSortMode = (mode: AccountSortMode) => {
@@ -85,6 +88,7 @@ export function AccountsPage() {
   } = useAccounts();
   const { settingsQuery } = useSettings();
   const canWrite = usePermission("accounts:write");
+  const fp = useFingerprintPage(canWrite);
   // Upstream-proxy administration is an `ops:write` read on the backend; cached
   // data from an earlier admin session must not be rendered either.
   const canReadUpstreamProxy = usePermission("ops:write");
@@ -190,7 +194,9 @@ export function AccountsPage() {
     getErrorMessageOrNull(testEndpointMutation.error);
 
   return (
+    <FingerprintContext.Provider value={fp.value}>
     <div className="animate-fade-in-up space-y-6">
+      {canWrite && fp.target !== null && <FingerprintDialog target={fp.target} accounts={accounts} close={()=>fp.setTarget(null)}/>}
       {/* Page header */}
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{t("accounts.page.title")}</h1>
@@ -229,6 +235,9 @@ export function AccountsPage() {
               data-testid="accounts-list-card"
               className="flex min-h-0 min-w-0 flex-col rounded-xl border bg-card p-3 sm:p-4"
             >
+              {canWrite && <Button variant="outline" size="sm" className="mb-3 w-full gap-2" disabled={!accounts.length} onClick={()=>fp.setTarget("")}>
+                <Fingerprint className="size-4"/>{i18n.language?.startsWith("zh") ? "批量指纹检测" : "Batch fingerprints"}
+              </Button>}
               <AccountList
                 accounts={accounts}
                 selectedAccountId={resolvedSelectedAccountId}
@@ -453,5 +462,6 @@ export function AccountsPage() {
         label={t("accounts.page.updating")}
       />
     </div>
+    </FingerprintContext.Provider>
   );
 }

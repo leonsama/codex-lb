@@ -33,6 +33,7 @@ import { TelemetrySettings } from "@/features/settings/components/telemetry-sett
 import { UpstreamProxySettings } from "@/features/settings/components/upstream-proxy-settings";
 import { CacheIsolationProbeSection } from "@/features/cache-probe/components/cache-isolation-probe-section";
 import { StickySessionsSection } from "@/features/sticky-sessions/components/sticky-sessions-section";
+import { FingerprintSettings } from "@/features/accounts/components/fingerprints";
 import { useAuthStore, usePermission } from "@/features/auth/hooks/use-auth";
 import { useSettings, useUpstreamProxyAdmin } from "@/features/settings/hooks/use-settings";
 import type { SettingsUpdateRequest } from "@/features/settings/schemas";
@@ -274,6 +275,7 @@ export function SettingsPage() {
               <QuotaPlannerSection disabled={controlsDisabled} />
               {canWrite ? <StickySessionsSection disabled={controlsDisabled} /> : null}
               {/* Next to sticky sessions: both answer "which account served this, and what did it reuse?" */}
+              {canWriteOps ? <FingerprintSettings /> : null}
               {canWriteOps ? <CacheIsolationProbeSection disabled={controlsDisabled} /> : null}
               <DataRetentionSettings
                 key={[

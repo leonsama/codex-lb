@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { FingerprintAction } from "./fingerprints";
 import { Button } from "@/components/ui/button";
 import { AccountUsageLimitControl } from "@/features/accounts/components/account-usage-limit-control";
 import {
@@ -204,6 +205,7 @@ export function AccountActions({
           <Activity className="h-3.5 w-3.5" />
           {t("accounts.test.title", { defaultValue: "Test account" })}
         </Button>
+        <FingerprintAction id={account.accountId} disabled={!!(busy || readOnly || showOperatorRecoveryAction)}/>
 
         <Button
           type="button"

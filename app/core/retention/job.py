@@ -8,7 +8,7 @@ from sqlalchemy import delete, func, select
 
 from app.core.config.settings_cache import get_settings_cache
 from app.core.utils.time import utcnow
-from app.db.models import AccountUsageRollupState, AdditionalUsageHistory, RequestLog, UsageHistory
+from app.db.models import AccountFingerprint, AccountUsageRollupState, AdditionalUsageHistory, RequestLog, UsageHistory
 from app.db.session import get_background_session, sqlite_writer_section
 from app.modules.accounts.usage_rollup import FOLD_LAG
 from app.modules.usage.repository import _clear_bulk_history_since_sqlite_cache
@@ -64,7 +64,24 @@ async def run_retention_pass(*, now: datetime | None = None) -> dict[str, int]:
             deleted["usage_history"],
             deleted["additional_usage_history"],
         )
+    await prune_fingerprints(now)
     return deleted
+
+
+async def prune_fingerprints(now: datetime) -> None:
+    rank = func.row_number().over(
+        partition_by=AccountFingerprint.account_id,
+        order_by=(AccountFingerprint.tested_at.desc(), AccountFingerprint.id.desc()),
+    )
+    rows = select(AccountFingerprint.id, rank.label("n")).subquery()
+    async with get_background_session() as session, sqlite_writer_section():
+        await session.execute(
+            delete(AccountFingerprint).where(
+                AccountFingerprint.tested_at < now - timedelta(days=30),
+                AccountFingerprint.id.in_(select(rows.c.id).where(rows.c.n > 1)),
+            )
+        )
+        await session.commit()
 
 
 async def _prune_request_logs(cutoff: datetime, *, now: datetime) -> int:

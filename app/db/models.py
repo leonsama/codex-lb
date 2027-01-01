@@ -42,6 +42,15 @@ def new_codex_installation_id() -> str:
     return str(uuid.uuid4())
 
 
+class AccountFingerprint(Base):
+    __tablename__ = "account_fingerprints"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    account_id: Mapped[str] = mapped_column(String, ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False)
+    tested_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    result: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (Index("ix_fingerprint_history", "account_id", "tested_at"),)
+
+
 class AccountStatus(str, Enum):
     ACTIVE = "active"
     RATE_LIMITED = "rate_limited"

@@ -1,4 +1,4 @@
-"""One bounded, account-pinned completion test; no response content leaves this module."""
+"""Account-pinned Responses transport. Only an explicit fingerprint sample collects text."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from app.core.openai.parsing import parse_sse_event
 from app.core.openai.requests import ResponsesRequest
 from app.core.runtime_logging import redact_rendered_log_text
 from app.core.upstream_proxy import UpstreamProxyRouteError, resolve_upstream_route
-from app.core.utils.sse import ParsedSseBlock
+from app.core.utils.sse import ParsedSseBlock, parse_sse_data_json
 from app.db.models import Account
 from app.db.session import get_background_session
 
@@ -65,8 +65,20 @@ def _safe_error(
     return code, message or fallback_message
 
 
+@dataclass(slots=True)
+class FingerprintSample:
+    prompt: str
+    effort: str
+    text: str = ""
+
+
 async def send_completion_probe(
-    account: Account, *, access_token: str, model: str, encryptor: TokenEncryptor
+    account: Account,
+    *,
+    access_token: str,
+    model: str,
+    encryptor: TokenEncryptor,
+    sample: FingerprintSample | None = None,
 ) -> CompletionProbeResult:
     started = time.monotonic()
     trace = UpstreamProxyRouteTrace()
@@ -86,7 +98,8 @@ async def send_completion_probe(
         )
 
     try:
-        async with asyncio.timeout(COMPLETION_TIMEOUT_SECONDS):
+        timeout = 120.0 if sample else COMPLETION_TIMEOUT_SECONDS
+        async with asyncio.timeout(timeout):
             async with get_background_session() as session:
                 route = await resolve_upstream_route(
                     session, account_id=account.id, operation="account_probe", scope="account", encryptor=encryptor
@@ -94,8 +107,11 @@ async def send_completion_probe(
             payload = ResponsesRequest.model_validate(
                 {
                     "model": model,
-                    "instructions": "Respond with a single dot.",
-                    "input": [{"role": "user", "content": [{"type": "input_text", "text": "."}]}],
+                    "instructions": "Follow the user instructions exactly." if sample else "Respond with a single dot.",
+                    **({"reasoning": {"effort": sample.effort}} if sample else {}),
+                    "input": [
+                        {"role": "user", "content": [{"type": "input_text", "text": sample.prompt if sample else "."}]}
+                    ],
                     "tools": [],
                     "parallel_tool_calls": False,
                     "stream": True,
@@ -103,9 +119,9 @@ async def send_completion_probe(
                 }
             )
             with override_stream_timeouts(
-                total_timeout_seconds=COMPLETION_TIMEOUT_SECONDS,
+                total_timeout_seconds=timeout,
                 connect_timeout_seconds=COMPLETION_IDLE_TIMEOUT_SECONDS,
-                idle_timeout_seconds=COMPLETION_IDLE_TIMEOUT_SECONDS,
+                idle_timeout_seconds=45.0 if sample else COMPLETION_IDLE_TIMEOUT_SECONDS,
             ):
                 stream = stream_responses(
                     payload,
@@ -119,7 +135,7 @@ async def send_completion_probe(
                     allow_direct_egress=route is None,
                     codex_installation_id=account.codex_installation_id,
                     codex_lb_account_id=account.id,
-                    suppress_live_usage=True,
+                    suppress_live_usage=sample is None,
                     max_sse_event_bytes=COMPLETION_MAX_EVENT_BYTES,
                     max_stream_bytes=COMPLETION_MAX_STREAM_BYTES,
                     error_body_max_bytes=COMPLETION_MAX_ERROR_BYTES,
@@ -134,6 +150,10 @@ async def send_completion_probe(
                         if event is None:
                             continue
                         is_local_block = isinstance(block, ParsedSseBlock) and block.is_local
+                        if sample and not is_local_block and event.type == "response.output_text.delta":
+                            delta = (parse_sse_data_json(block) or {}).get("delta")
+                            if isinstance(delta, str):
+                                sample.text += delta
                         if (
                             event.type == "response.completed"
                             and not is_local_block

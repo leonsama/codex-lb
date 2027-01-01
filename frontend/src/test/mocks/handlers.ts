@@ -1028,6 +1028,10 @@ export const handlers = [
     return HttpResponse.json(details);
   }),
 
+  http.get("/api/accounts/fingerprints/latest", () => HttpResponse.json([])),
+  http.get("/api/accounts/fingerprints/options", () => HttpResponse.json({
+    revision: "a".repeat(40), models: {"gpt-6.3-astra":["low","medium","high"]}, references:["gpt-6.3-astra"],
+  })),
   http.get("/api/accounts", () => {
     return HttpResponse.json({ accounts: state.accounts });
   }),

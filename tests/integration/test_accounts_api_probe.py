@@ -930,3 +930,68 @@ async def test_probe_uses_default_model_when_body_omitted(async_client, monkeypa
     # *some* model string rather than coupling the test to the constant.
     assert isinstance(captured["model"], str)
     assert captured["model"]
+
+
+@pytest.mark.parametrize("certain,expected", [(True, 1), (False, 3)])
+async def test_account_fingerprint_pinned_and_retained(async_client, monkeypatch, certain, expected):
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from app.core.retention.job import prune_fingerprints
+    from app.db.models import AccountFingerprint
+    from app.modules.accounts.modeltrace import fingerprint
+
+    account_id = await _import_test_account(async_client, email="sample@example.invalid", account_id="sample")
+    url = f"/api/accounts/{account_id}/fingerprints"
+    opts = (await async_client.get("/api/accounts/fingerprints/options")).json()
+    model = next(iter(opts["models"]))
+    body = {"model": model, "effort": "medium", "revision": opts["revision"]}
+    prompts = []
+
+    async def dispatch(payload, headers, token, upstream_id, **kwargs):
+        assert upstream_id == "sample" and kwargs["codex_lb_account_id"] == account_id
+        assert payload.reasoning.effort == "medium" and payload.model == model and not payload.store
+        kwargs["route_trace"].http_status = 200
+        prompts.append(str(payload.input))
+        yield 'data: {"type":"response.output_text.delta","delta":"unique-sample"}\n\n'
+        yield 'data: {"type":"response.completed","response":{"status":"completed","output":[]}}\n\n'
+
+    def score(outputs, data):
+        assert all(x["text"] == "unique-sample" for x in outputs)
+        return {
+            "accepted_model": model if certain else None,
+            "prediction": model,
+            "probability": 0.9,
+            "used_outputs": len(outputs),
+            "reject_reason": None,
+        }
+
+    monkeypatch.setattr(probe_sender, "stream_responses", dispatch)
+    monkeypatch.setattr(fingerprint, "analyze_outputs", score)
+    response = await async_client.post(url, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == ("match" if certain else "uncertain"), response.text
+    assert len(set(prompts)) == len(prompts) == expected
+    assert "unique-sample" not in response.text
+    assert (await async_client.get(url)).json() == [response.json()]
+    await async_client.post(f"/api/accounts/{account_id}/pause")
+    assert (await async_client.post(url, json=body)).json()["reason"] == "paused"
+    assert len(prompts) == expected
+    assert (await async_client.post(url, json={**body, "includePaused": True})).json()["samples"] == expected
+    await prune_fingerprints(utcnow() + timedelta(days=31))
+    async with SessionLocal() as session:
+        assert len((await session.scalars(select(AccountFingerprint))).all()) == 1
+    assert len((await async_client.get("/api/accounts/fingerprints/latest")).json()) == 1
+
+
+async def test_reference_scoring_and_failed_update_preserves_bank(monkeypatch, tmp_path):
+    from app.modules.accounts import fingerprints as fp
+
+    monkeypatch.setattr(fp, "directory", lambda: tmp_path)
+    monkeypatch.setattr(fp, "model_options", lambda data: {"gpt-6-astra": ["medium"]})
+    fp.install(fp.BUNDLED.read_bytes(), "a" * 40)
+    assert fp.current() == "a" * 40
+    with pytest.raises((KeyError, ValueError)):
+        fp.install(b"{}", "b" * 40)
+    assert fp.current() == "a" * 40

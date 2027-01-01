@@ -39,6 +39,7 @@ from app.modules.accounts.account_bundle import (
     AccountBundleTooLargeError,
     UnsupportedAccountBundleError,
 )
+from app.modules.accounts.fingerprints import router as fingerprints_router
 from app.modules.accounts.repository import (
     AccountBundleIdentityError,
     AccountIdentityConflictError,
@@ -89,6 +90,8 @@ router = APIRouter(
     tags=["dashboard"],
     dependencies=[Depends(validate_dashboard_session), Depends(set_dashboard_error_format)],
 )
+
+router.include_router(fingerprints_router)
 
 _ACCOUNT_IMPORT_OPENAPI_EXTRA = {
     "requestBody": {
